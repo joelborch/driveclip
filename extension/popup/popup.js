@@ -38,20 +38,30 @@ export function mountPopup({
   let copyTimer = null;
   let pollTimer = null;
   let tickTimer = null;
+  let destroyed = false;
   const pendingTimeouts = new Set();
+  const onMicChange = () => {
+    if (destroyed || !micStatus) return;
+    micPermission = micStatus.state;
+    render();
+  };
 
   function scheduleTimeout(fn, ms) {
-    const id = setTimeout(() => { pendingTimeouts.delete(id); fn(); }, ms);
+    if (destroyed) return null;
+    const id = setTimeout(() => { pendingTimeouts.delete(id); if (!destroyed) fn(); }, ms);
     pendingTimeouts.add(id);
     return id;
   }
 
   function destroy() {
+    destroyed = true;
     clearInterval(pollTimer);
     clearInterval(tickTimer);
     clearTimeout(copyTimer);
     for (const id of pendingTimeouts) clearTimeout(id);
     pendingTimeouts.clear();
+    win?.removeEventListener?.('unload', destroy);
+    micStatus?.removeEventListener?.('change', onMicChange);
   }
 
   async function send(type, payload = {}) {
@@ -128,8 +138,9 @@ export function mountPopup({
       if (!status) return;
       micPermission = status.state;
       if (status !== micStatus) {
+        micStatus?.removeEventListener?.('change', onMicChange);
         micStatus = status;
-        status.addEventListener('change', () => { micPermission = status.state; render(); });
+        if (!destroyed) status.addEventListener('change', onMicChange);
       }
     } catch { micPermission = 'unknown'; }
   }
@@ -251,10 +262,12 @@ export function mountPopup({
 
   const ready = (async () => {
     const saved = (await api.storage.local.get(STORAGE_LOCAL.SETTINGS))[STORAGE_LOCAL.SETTINGS];
+    if (destroyed) return;
     settings = normalizeSettings(saved);
     renderSettings();
     await refreshMic();
     await refresh();
+    if (destroyed) return;
     pollTimer = setInterval(refresh, 1000);
     tickTimer = setInterval(updateTimer, 250);
     win?.addEventListener?.('unload', destroy);

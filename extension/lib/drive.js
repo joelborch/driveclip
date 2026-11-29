@@ -122,9 +122,10 @@ export async function queryUploadOffset(sessionUrl, totalBytes, token) {
 }
 
 /** Canonical retry + single-401 token refresh helper shared by session creation and offset queries. */
-async function runWithRetryAndRefresh(operation, { getToken, refreshToken, sleep, maxRetries }) {
+async function runWithRetryAndRefresh(operation, { getToken, refreshToken, sleep, maxRetries, retryCounter = null }) {
   let refreshed = false;
-  for (let attempt = 0; ; attempt += 1) {
+  const counter = retryCounter || { count: 0 };
+  while (true) {
     try {
       return await operation(getToken());
     } catch (err) {
@@ -133,8 +134,9 @@ async function runWithRetryAndRefresh(operation, { getToken, refreshToken, sleep
         await refreshToken();
         continue;
       }
-      if (isTransientError(err) && attempt < maxRetries) {
-        await sleep(backoffMs(attempt));
+      if (isTransientError(err) && counter.count < maxRetries) {
+        await sleep(backoffMs(counter.count));
+        counter.count += 1;
         continue;
       }
       throw err;
@@ -187,9 +189,9 @@ export async function uploadRecording({
     return err;
   };
 
-  const queryCommitted = () => runWithRetryAndRefresh(
+  const queryCommitted = (retryCounter = null) => runWithRetryAndRefresh(
     (tok) => queryUploadOffset(activeSession, total, tok),
-    retryCtx
+    { ...retryCtx, retryCounter }
   );
 
   // If retrying an earlier failed upload, ask Drive how many bytes it already has.
@@ -220,13 +222,13 @@ export async function uploadRecording({
     onSession(activeSession);
   }
 
-  let retries = 0;
+  const chunkRetries = { count: 0 };
   let refreshedForChunk = false;
 
   const recoverAfterTransient = async () => {
-    await sleep(backoffMs(retries));
-    retries += 1;
-    const status = await queryCommitted().catch((qErr) => { throw attachContext(qErr); });
+    await sleep(backoffMs(chunkRetries.count));
+    chunkRetries.count += 1;
+    const status = await queryCommitted(chunkRetries).catch((qErr) => { throw attachContext(qErr); });
     if (status.file?.id) {
       onProgress(total);
       return { fileId: status.file.id };
@@ -255,7 +257,7 @@ export async function uploadRecording({
         body: chunk
       });
     } catch (networkErr) {
-      if (retries < maxRetries) {
+      if (chunkRetries.count < maxRetries) {
         const done = await recoverAfterTransient();
         if (done) return done;
         continue;
@@ -266,7 +268,7 @@ export async function uploadRecording({
     if (res.status === 308) {
       const next = parseCommittedOffset(res);
       offset = next > offset ? Math.min(next, total) : Math.min(offset + chunkSize, total);
-      retries = 0;
+      chunkRetries.count = 0;
       refreshedForChunk = false;
       onProgress(offset);
       continue;
@@ -286,7 +288,7 @@ export async function uploadRecording({
       continue;
     }
 
-    if ((res.status === 429 || res.status >= 500) && retries < maxRetries) {
+    if ((res.status === 429 || res.status >= 500) && chunkRetries.count < maxRetries) {
       const done = await recoverAfterTransient();
       if (done) return done;
       continue;

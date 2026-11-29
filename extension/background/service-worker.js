@@ -233,12 +233,19 @@ async function handleRetryUpload() {
     pendingFileName: pending.fileName
   }));
 
-  const response = await sendToOffscreen(MSG.OFFSCREEN_RETRY_UPLOAD, {
-    token,
-    folderId,
-    fileName: pending.fileName,
-    sessionUrl: pending.sessionUrl || null
-  }, 5);
+  let response;
+  try {
+    response = await sendToOffscreen(MSG.OFFSCREEN_RETRY_UPLOAD, {
+      token,
+      folderId,
+      fileName: pending.fileName,
+      sessionUrl: pending.sessionUrl || null
+    }, 5);
+  } catch (err) {
+    const msg = err?.message || 'Could not restart upload.';
+    await failRecording(msg, true);
+    throw new Error(msg);
+  }
   if (!response?.ok) {
     await failRecording(response?.error || 'Could not restart upload.', true);
     throw new Error(response?.error || 'Could not restart upload.');
@@ -347,6 +354,7 @@ export const MESSAGE_HANDLERS = Object.freeze({
   },
   [MSG.UPLOAD_SESSION]: async (p) => {
     await enqueueState(async () => {
+      if (state.status !== STATUS.UPLOADING) return;
       const pending = await readPending();
       if (pending && p?.sessionUrl) await writePending({ ...pending, sessionUrl: p.sessionUrl });
     });
