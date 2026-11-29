@@ -172,3 +172,28 @@ test('uploadRecording resumes an existing sessionUrl on retry and refreshes expi
     assert.equal(calls[2].headers['Content-Range'], `bytes ${UPLOAD_GRANULARITY}-${total - 1}/${total}`);
   } finally { restore(); }
 });
+
+test('uploadRecording retries transient 503 during initial offset query when resuming a session', async () => {
+  const total = UPLOAD_GRANULARITY + 64;
+  const blob = new Blob([new Uint8Array(total)], { type: 'video/webm' });
+  const waits = [];
+  const { calls, restore } = stubFetch([
+    jsonRes(503, { error: { message: 'backend error' } }),
+    jsonRes(308, {}, { Range: `bytes=0-${UPLOAD_GRANULARITY - 1}` }),
+    jsonRes(200, { id: 'file-query-retry-ok' })
+  ]);
+  try {
+    const result = await uploadRecording({
+      blob,
+      name: 'clip.webm',
+      folderId: 'folder-1',
+      sessionUrl: 'https://upload.example/existing-2',
+      getFreshToken: async () => 'tok-1',
+      sliceBytes: UPLOAD_GRANULARITY,
+      sleep: async (ms) => { waits.push(ms); }
+    });
+    assert.deepEqual(result, { fileId: 'file-query-retry-ok' });
+    assert.deepEqual(waits, [1000]);
+    assert.equal(calls.length, 3);
+  } finally { restore(); }
+});

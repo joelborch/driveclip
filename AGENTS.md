@@ -14,6 +14,7 @@ APIs here have sharp edges that are already accounted for.
 | `extension/popup/` | All UI. Stateless renderer of the worker's `State` object | ids/classes are load-bearing (see below) |
 | `extension/background/service-worker.js` | State machine, OAuth, offscreen lifecycle | resets stale state only when no offscreen document is alive |
 | `extension/offscreen/` | Capture, WebAudio mix graph, MediaRecorder, upload pump | the ONLY place media APIs may be called |
+| `extension/lib/protocol.js` | Single source of truth for `MSG`, `TARGET`, `STATUS`, storage keys, and pure state projections | no `chrome.*` calls, ever |
 | `extension/lib/drive.js` | Pure-fetch Drive v3 client (folder verify + resumable chunked upload on stop) | no `chrome.*` calls, ever |
 | `extension/lib/recording-store.js` | Disk-backed OPFS chunk writer/reader/deleter | chunks stream to disk, never held in RAM; kept until upload succeeds or discarded |
 | `extension/lib/config.js` | Constants incl. `SHARE_BASE` | `SHARE_BASE` ends with `/v/` |
@@ -61,6 +62,7 @@ wrangler pages deploy dashboard --project-name <project> --branch main
 node --check extension/background/service-worker.js
 node --check extension/offscreen/offscreen.js
 node --check extension/popup/popup.js
+node --check extension/lib/protocol.js
 node --check extension/lib/drive.js
 node --check extension/lib/recording-store.js
 node --check extension/permissions/mic.js

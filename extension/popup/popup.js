@@ -21,8 +21,7 @@ export function mountPopup({
   window: win = globalThis.window,
   chrome: api = globalThis.chrome,
   navigator: nav = globalThis.navigator,
-  readPending = readPendingRecording,
-  startTimers = true
+  readPending = readPendingRecording
 } = {}) {
   const $ = (id) => doc.getElementById(id);
   const viewNames = ['onboarding', 'ready', 'recording', 'uploading', 'done', 'error'];
@@ -37,6 +36,23 @@ export function mountPopup({
   let stopping = false;
   let signingIn = false;
   let copyTimer = null;
+  let pollTimer = null;
+  let tickTimer = null;
+  const pendingTimeouts = new Set();
+
+  function scheduleTimeout(fn, ms) {
+    const id = setTimeout(() => { pendingTimeouts.delete(id); fn(); }, ms);
+    pendingTimeouts.add(id);
+    return id;
+  }
+
+  function destroy() {
+    clearInterval(pollTimer);
+    clearInterval(tickTimer);
+    clearTimeout(copyTimer);
+    for (const id of pendingTimeouts) clearTimeout(id);
+    pendingTimeouts.clear();
+  }
 
   async function send(type, payload = {}) {
     const res = await api.runtime.sendMessage({ type, target: TARGET.BACKGROUND, payload });
@@ -218,7 +234,7 @@ export function mountPopup({
       doc.body.appendChild(a);
       a.click();
       a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      scheduleTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (err) {
       $('error-message').textContent = err.message;
     } finally {
@@ -239,14 +255,12 @@ export function mountPopup({
     renderSettings();
     await refreshMic();
     await refresh();
-    if (startTimers) {
-      const pollTimer = setInterval(refresh, 1000);
-      const tickTimer = setInterval(updateTimer, 250);
-      win?.addEventListener?.('unload', () => { clearInterval(pollTimer); clearInterval(tickTimer); });
-    }
+    pollTimer = setInterval(refresh, 1000);
+    tickTimer = setInterval(updateTimer, 250);
+    win?.addEventListener?.('unload', destroy);
   })();
 
-  return { ready, refresh, render };
+  return { ready, refresh, render, destroy };
 }
 
 if (typeof document !== 'undefined' && document.getElementById('view-onboarding')) {

@@ -186,6 +186,28 @@ test('failed upload keeps pendingRecording, Try again retries upload with sessio
   } finally { env.restore(); }
 });
 
+test('late upload-progress after recording-complete cannot overwrite done state or resurrect pendingRecording', async () => {
+  const env = createFakeEnv({
+    fetchHandlers: [jsonRes(200, { id: 'folder-1', trashed: false })]
+  });
+  try {
+    await loadWorker();
+    await env.send('start-recording', { mode: 'tab', mic: false });
+    await env.send('recording-saved', { fileName: 'clip.webm', folderId: 'folder-1', totalBytes: 5_000_000 });
+    await env.send('recording-complete', {
+      fileId: 'file-done-1234',
+      shareLink: 'https://videos.dentistrybrandsllc.com/v/file-done-1234',
+      driveLink: 'https://drive.google.com/file/d/file-done-1234/view'
+    });
+    // Late out-of-order upload-progress arrives after completion
+    await env.send('upload-progress', { uploadedBytes: 4_194_304, totalBytes: 5_000_000 });
+    const state = await env.send('get-state');
+    assert.equal(state.status, 'done');
+    assert.equal(state.hasPendingRecording, false);
+    assert.equal(env.local.pendingRecording, undefined);
+  } finally { env.restore(); }
+});
+
 test('docs and dashboard no longer claim chunks upload while you record', () => {
   for (const rel of ['../README.md', '../SPEC.md', '../AGENTS.md', '../dashboard/index.html']) {
     const text = readFileSync(new URL(rel, import.meta.url), 'utf8');
