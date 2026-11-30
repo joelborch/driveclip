@@ -1,46 +1,59 @@
 import { SHARE_BASE, TIMESLICE_MS } from '../lib/config.js';
 import { uploadRecording } from '../lib/drive.js';
+import { MSG, TARGET } from '../lib/protocol.js';
 import { createRecordingWriter, readPendingRecording, deletePendingRecording } from '../lib/recording-store.js';
 
 const MIME_CANDIDATES = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
 let session = null;
 let uploading = false;
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-  if (!message || message.target !== 'offscreen') return;
-
-  if (message.type === 'offscreen-start') {
+export const OFFSCREEN_HANDLERS = Object.freeze({
+  [MSG.OFFSCREEN_START]: async (payload) => {
     const incumbent = session;
-    start(message.payload || {})
-      .then(() => sendResponse({ ok: true }))
-      .catch((err) => {
-        console.error('[DriveClip] start failed', err);
-        if (session && session !== incumbent) teardown(session, true);
-        sendResponse({ ok: false, error: readableError(err) });
-      });
-    return true;
-  }
-
-  if (message.type === 'offscreen-stop') {
+    try {
+      await start(payload || {});
+      return { ok: true };
+    } catch (err) {
+      console.error('[DriveClip] start failed', err);
+      if (session && session !== incumbent) teardown(session, true);
+      return { ok: false, error: readableError(err) };
+    }
+  },
+  [MSG.OFFSCREEN_STOP]: () => {
     stop();
-    sendResponse({ ok: true });
-    return false;
-  }
-
-  if (message.type === 'offscreen-retry-upload') {
-    retryPendingUpload(message.payload || {})
-      .then(() => sendResponse({ ok: true }))
-      .catch((err) => sendResponse({ ok: false, error: readableError(err) }));
-    return true;
-  }
-
-  if (message.type === 'offscreen-discard-recording') {
-    deletePendingRecording()
-      .then(() => sendResponse({ ok: true }))
-      .catch((err) => sendResponse({ ok: false, error: readableError(err) }));
-    return true;
+    return { ok: true };
+  },
+  [MSG.OFFSCREEN_RETRY_UPLOAD]: async (payload) => {
+    try {
+      await retryPendingUpload(payload || {});
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: readableError(err) };
+    }
+  },
+  [MSG.OFFSCREEN_DISCARD_RECORDING]: async () => {
+    try {
+      await deletePendingRecording();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: readableError(err) };
+    }
   }
 });
+
+if (typeof chrome !== 'undefined' && chrome.runtime?.onMessage) {
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (!message || message.target !== TARGET.OFFSCREEN) return;
+    const handler = Object.hasOwn(OFFSCREEN_HANDLERS, message.type) ? OFFSCREEN_HANDLERS[message.type] : null;
+    if (!handler) return;
+    if (message.type === MSG.OFFSCREEN_STOP) {
+      sendResponse(handler(message.payload));
+      return false;
+    }
+    Promise.resolve(handler(message.payload)).then(sendResponse);
+    return true;
+  });
+}
 
 function computeVideoBitrate(videoTrack) {
   const s = videoTrack?.getSettings?.();
@@ -100,7 +113,7 @@ async function start(payload) {
   }
 
   recorder.start(TIMESLICE_MS);
-  notify('recording-started', {});
+  notify(MSG.RECORDING_STARTED, {});
 }
 
 async function capture(mode, streamId, captureSize) {
@@ -185,7 +198,7 @@ async function finish(s) {
   s.finished = true;
   if (session === s) session = null;
 
-  await notifyAsync('recording-saved', { fileName, folderId, totalBytes: file.size });
+  await notifyAsync(MSG.RECORDING_SAVED, { fileName, folderId, totalBytes: file.size });
   await performUpload({ file, fileName, folderId, sessionUrl: null, token });
 }
 
@@ -193,19 +206,17 @@ async function retryPendingUpload({ token, folderId, fileName, sessionUrl = null
   if (session || uploading) throw new Error('A recording or upload is already in progress');
   const file = await readPendingRecording();
   if (!file) throw new Error('Saved recording could not be found on disk.');
-  // Run asynchronously after acknowledging retry start so the worker isn't blocked.
   performUpload({ file, fileName, folderId, sessionUrl, token }).catch(() => {});
 }
 
-async function performUpload({ file, fileName, folderId, sessionUrl, token }) {
+export async function performUpload({ file, fileName, folderId, sessionUrl, token, uploadOptions = {} }) {
   uploading = true;
   let currentToken = token;
   let lastSessionUrl = sessionUrl;
   let lastUploaded = 0;
 
   try {
-    // Report 0 bytes uploaded at start (never report file.size before Drive acknowledges bytes).
-    notify('upload-progress', { uploadedBytes: 0, totalBytes: file.size });
+    notify(MSG.UPLOAD_PROGRESS, { uploadedBytes: 0, totalBytes: file.size });
 
     const { fileId } = await uploadRecording({
       blob: file,
@@ -213,33 +224,33 @@ async function performUpload({ file, fileName, folderId, sessionUrl, token }) {
       mimeType: 'video/webm',
       folderId,
       sessionUrl,
+      ...uploadOptions,
       getFreshToken: async (forceRefresh) => {
         if (!forceRefresh && currentToken) return currentToken;
-        const res = await chrome.runtime.sendMessage({ type: 'need-token', target: 'background' });
+        const res = await chrome.runtime.sendMessage({ type: MSG.NEED_TOKEN, target: TARGET.BACKGROUND });
         if (!res?.token) throw new Error('Could not refresh the Google access token');
         currentToken = res.token;
         return currentToken;
       },
       onSession: (url) => {
         lastSessionUrl = url;
-        notify('upload-session', { sessionUrl: url });
+        notify(MSG.UPLOAD_SESSION, { sessionUrl: url });
       },
       onProgress: (uploadedBytes) => {
         lastUploaded = uploadedBytes;
-        notify('upload-progress', { uploadedBytes, totalBytes: file.size });
+        notify(MSG.UPLOAD_PROGRESS, { uploadedBytes, totalBytes: file.size });
       }
     });
 
-    // Only delete the disk-backed recording after Drive confirms the upload succeeded.
     await deletePendingRecording();
-    notify('recording-complete', {
+    notify(MSG.RECORDING_COMPLETE, {
       fileId,
       shareLink: SHARE_BASE + fileId,
       driveLink: `https://drive.google.com/file/d/${fileId}/view`
     });
   } catch (err) {
     console.error('[DriveClip] upload failed (recording kept on disk)', err);
-    notify('recording-error', {
+    notify(MSG.RECORDING_ERROR, {
       message: readableError(err),
       hasPendingRecording: true,
       fileName,
@@ -257,7 +268,7 @@ function fail(s, err, abortFile) {
   s.finished = true;
   console.error('[DriveClip] recording failed', err);
   teardown(s, abortFile);
-  notify('recording-error', { message: readableError(err), hasPendingRecording: false });
+  notify(MSG.RECORDING_ERROR, { message: readableError(err), hasPendingRecording: false });
 }
 
 function teardown(s = session, abortFile = false) {
@@ -282,11 +293,11 @@ async function closeAudio(s) {
 }
 
 function notify(type, payload) {
-  chrome.runtime.sendMessage({ type, target: 'background', payload }).catch(() => {});
+  chrome.runtime.sendMessage({ type, target: TARGET.BACKGROUND, payload }).catch(() => {});
 }
 
 async function notifyAsync(type, payload) {
-  await chrome.runtime.sendMessage({ type, target: 'background', payload }).catch(() => {});
+  await chrome.runtime.sendMessage({ type, target: TARGET.BACKGROUND, payload }).catch(() => {});
 }
 
 function readableError(err) {

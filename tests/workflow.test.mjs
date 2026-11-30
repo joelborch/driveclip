@@ -186,6 +186,58 @@ test('failed upload keeps pendingRecording, Try again retries upload with sessio
   } finally { env.restore(); }
 });
 
+test('late upload-progress after recording-complete cannot overwrite done state or resurrect pendingRecording', async () => {
+  const env = createFakeEnv({
+    fetchHandlers: [jsonRes(200, { id: 'folder-1', trashed: false })]
+  });
+  try {
+    await loadWorker();
+    await env.send('start-recording', { mode: 'tab', mic: false });
+    await env.send('recording-saved', { fileName: 'clip.webm', folderId: 'folder-1', totalBytes: 5_000_000 });
+    await env.send('recording-complete', {
+      fileId: 'file-done-1234',
+      shareLink: 'https://videos.dentistrybrandsllc.com/v/file-done-1234',
+      driveLink: 'https://drive.google.com/file/d/file-done-1234/view'
+    });
+    // Late out-of-order upload-progress and upload-session arrive after completion
+    await env.send('upload-progress', { uploadedBytes: 4_194_304, totalBytes: 5_000_000 });
+    await env.send('upload-session', { sessionUrl: 'https://upload.example/late' });
+    const state = await env.send('get-state');
+    assert.equal(state.status, 'done');
+    assert.equal(state.hasPendingRecording, false);
+    assert.equal(env.local.pendingRecording, undefined);
+  } finally { env.restore(); }
+});
+
+test('late upload-session after error cannot overwrite cleared sessionUrl and retry-upload throwing restores error state', async () => {
+  const env = createFakeEnv({
+    fetchHandlers: [
+      jsonRes(200, { id: 'folder-1', trashed: false }),
+      jsonRes(200, { id: 'folder-1', trashed: false })
+    ]
+  });
+  try {
+    await loadWorker();
+    await env.send('start-recording', { mode: 'tab', mic: false });
+    await env.send('recording-saved', { fileName: 'clip.webm', folderId: 'folder-1', totalBytes: 5_000_000 });
+    await env.send('recording-error', { message: 'Session expired', hasPendingRecording: true, sessionUrl: null });
+    await env.send('upload-session', { sessionUrl: 'https://upload.example/expired-late' });
+    assert.equal(env.local.pendingRecording.sessionUrl, null, 'late upload-session must not overwrite cleared sessionUrl');
+
+    // Force sendToOffscreen to throw on retry-upload
+    const origSend = globalThis.chrome.runtime.sendMessage;
+    globalThis.chrome.runtime.sendMessage = async (msg) => {
+      if (msg.type === 'offscreen-retry-upload') throw new Error('Receiving end does not exist');
+      return origSend(msg);
+    };
+    const res = await env.send('retry-upload');
+    assert.equal(res.ok, false);
+    const state = await env.send('get-state');
+    assert.equal(state.status, 'error', 'must not stay stuck in uploading when offscreen throws');
+    assert.equal(state.hasPendingRecording, true);
+  } finally { env.restore(); }
+});
+
 test('docs and dashboard no longer claim chunks upload while you record', () => {
   for (const rel of ['../README.md', '../SPEC.md', '../AGENTS.md', '../dashboard/index.html']) {
     const text = readFileSync(new URL(rel, import.meta.url), 'utf8');

@@ -172,3 +172,61 @@ test('uploadRecording resumes an existing sessionUrl on retry and refreshes expi
     assert.equal(calls[2].headers['Content-Range'], `bytes ${UPLOAD_GRANULARITY}-${total - 1}/${total}`);
   } finally { restore(); }
 });
+
+test('uploadRecording retries transient 503 during initial offset query when resuming a session', async () => {
+  const total = UPLOAD_GRANULARITY + 64;
+  const blob = new Blob([new Uint8Array(total)], { type: 'video/webm' });
+  const waits = [];
+  const { calls, restore } = stubFetch([
+    jsonRes(503, { error: { message: 'backend error' } }),
+    jsonRes(308, {}, { Range: `bytes=0-${UPLOAD_GRANULARITY - 1}` }),
+    jsonRes(200, { id: 'file-query-retry-ok' })
+  ]);
+  try {
+    const result = await uploadRecording({
+      blob,
+      name: 'clip.webm',
+      folderId: 'folder-1',
+      sessionUrl: 'https://upload.example/existing-2',
+      getFreshToken: async () => 'tok-1',
+      sliceBytes: UPLOAD_GRANULARITY,
+      sleep: async (ms) => { waits.push(ms); }
+    });
+    assert.deepEqual(result, { fileId: 'file-query-retry-ok' });
+    assert.deepEqual(waits, [1000]);
+    assert.equal(calls.length, 3);
+  } finally { restore(); }
+});
+
+test('uploadRecording: 401 refresh does not consume transient retries and chunk recovery shares retry budget', async () => {
+  const total = UPLOAD_GRANULARITY + 64;
+  const blob = new Blob([new Uint8Array(total)], { type: 'video/webm' });
+  const waits = [];
+  let tokenCalls = 0;
+  // Session creation: 401 -> refresh -> 503 -> retry -> 200 (works with maxRetries=1 because 401 did not burn the retry).
+  // Chunk 1: 503 -> sleep(1s), recovery query gets 503 -> sleep(2s, shared budget), recovery query returns 308 -> retry chunk -> 200.
+  const { restore } = stubFetch([
+    jsonRes(401, { error: { message: 'expired' } }),
+    jsonRes(503, { error: { message: 'busy' } }),
+    jsonRes(200, {}, { Location: 'https://upload.example/budget-1' }),
+    jsonRes(503, { error: { message: 'chunk transient' } }),
+    jsonRes(503, { error: { message: 'query transient' } }),
+    jsonRes(308, {}, { Range: `bytes=0-${UPLOAD_GRANULARITY - 1}` }),
+    jsonRes(200, { id: 'file-budget-ok' })
+  ]);
+  try {
+    const result = await uploadRecording({
+      blob,
+      name: 'clip.webm',
+      folderId: 'folder-1',
+      getFreshToken: async (force) => { tokenCalls += 1; return force ? 'tok-fresh' : 'tok-stale'; },
+      sliceBytes: UPLOAD_GRANULARITY,
+      maxRetries: 2,
+      sleep: async (ms) => { waits.push(ms); }
+    });
+    assert.deepEqual(result, { fileId: 'file-budget-ok' });
+    assert.equal(tokenCalls, 2);
+    // Session creation backoff = [1000]; chunk + recovery query share [1000, 2000] (no reset back to 1000).
+    assert.deepEqual(waits, [1000, 1000, 2000]);
+  } finally { restore(); }
+});
