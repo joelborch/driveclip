@@ -1,7 +1,5 @@
-/* DriveClip — share dashboard
-   Direction: bright, Linear-inspired product UI. Near-white surfaces, hairline
-   borders, quiet gray secondary text. Red exists only for the record lens.
-   See DESIGN.md (v2 — light). */
+/* DriveClip — share dashboard. Near-white surfaces, hairline borders, quiet gray
+   secondary text; red exists only for the record lens. See DESIGN.md (v2 — light). */
 
 :root {
   --page: #f7f7f8;
@@ -15,26 +13,13 @@
   --red: #e5484d;
   --green: #2f9e44;
   --primary: #1f2126;
-  --primary-hover: #33363d;
   --focus: #5e9ed6;
-
-  --amber-bg: #fff7e6;
-  --amber-line: #f2dfb7;
-  --amber-text: #8a6116;
-
-  --r-card: 12px;
+  --screen: #17181b;
   --r-btn: 8px;
-
-  --shadow-sm: 0 1px 2px rgba(20, 21, 26, 0.06);
-  --shadow-card: 0 1px 3px rgba(20, 21, 26, 0.07), 0 0 0 1px rgba(20, 21, 26, 0.02);
-
-  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
-    Arial, sans-serif;
+  --font: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
-  /* only the landing hero uses this, and only index.html loads the webfont */
-  --display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    Roboto, sans-serif;
 
+  height: 100%;
   color-scheme: light;
 }
 
@@ -42,39 +27,65 @@
   box-sizing: border-box;
 }
 
-html,
 body {
   height: 100%;
-}
-
-body {
   margin: 0;
   background: var(--page);
   color: var(--text);
-  font-family: var(--font);
-  font-size: 16px;
-  line-height: 1.55;
+  font: 16px/1.55 var(--font);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
 
 a {
-  color: inherit;
+  text-decoration: none;
+}
+
+:is(a, button):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
 
 ::selection {
   background: rgba(94, 158, 214, 0.24);
 }
 
-/* ---------- small label type (sentence case, no tracked caps) ---------- */
+/* ---------- shared pieces ---------- */
 
+/* small label type: sentence case, no tracked caps */
 .eyebrow {
   display: block;
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1.4;
-  letter-spacing: 0;
+  font: 500 12.5px/1.4 var(--font);
   color: var(--dim);
+}
+
+.viewer-head .eyebrow,
+.path-head .eyebrow {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--text);
+}
+
+/* raised white frames */
+.card,
+.path,
+.player {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 1px 3px rgba(20, 21, 26, 0.07), 0 0 0 1px rgba(20, 21, 26, 0.02);
+}
+
+/* machine strings, the one place mono genuinely helps */
+.file-id,
+.card-shape,
+.install-note code {
+  font-family: var(--mono);
+  color: var(--dim);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  white-space: nowrap;
 }
 
 /* ---------- page chrome ---------- */
@@ -103,22 +114,13 @@ a {
   font-weight: 600;
   letter-spacing: -0.012em;
   color: var(--text);
-  text-decoration: none;
   border-radius: var(--r-btn);
-}
-
-.wordmark:focus-visible,
-.muted-link:focus-visible,
-.btn:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
 }
 
 .muted-link {
   font-size: 13px;
   font-weight: 500;
   color: var(--dim);
-  text-decoration: none;
   border-radius: 4px;
 }
 
@@ -134,6 +136,11 @@ a {
   padding: 40px 28px 48px;
 }
 
+.main > * {
+  width: 100%;
+  margin: 0 auto;
+}
+
 .footer {
   padding: 16px 28px 22px;
   border-top: 1px solid var(--line);
@@ -144,40 +151,29 @@ a {
 /* ---------- the record lens (the one place red is allowed) ---------- */
 
 .lens {
-  display: block;
   flex: none;
   overflow: visible;
 }
 
-.lens .lens-ring {
+.lens-ring {
   fill: none;
   stroke: var(--line-strong);
-  stroke-width: 1.5;
-}
-
-.lens .lens-disc {
-  fill: var(--red);
-}
-
-.lens-lg .lens-ring {
   stroke-width: 1.25;
+}
+
+.lens-disc {
+  fill: var(--red);
 }
 
 .lens-halo {
   fill: none;
   stroke: var(--red);
-  stroke-width: 1;
   opacity: 0.28;
   transform-origin: center;
   animation: lens-breathe 4s ease-in-out infinite;
 }
 
 @keyframes lens-breathe {
-  0%,
-  100% {
-    opacity: 0.28;
-    transform: scale(1);
-  }
   50% {
     opacity: 0.08;
     transform: scale(1.06);
@@ -191,25 +187,21 @@ a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   height: 38px;
   padding: 0 16px;
   border: 1px solid transparent;
   border-radius: var(--r-btn);
   background: var(--primary);
   color: #fff;
-  font: inherit;
-  font-size: 14px;
-  font-weight: 500;
+  font: 500 14px/1.55 var(--font);
   letter-spacing: -0.005em;
   cursor: pointer;
-  text-decoration: none;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 1px 2px rgba(20, 21, 26, 0.06);
   transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
 }
 
 .btn:hover {
-  background: var(--primary-hover);
+  background: #33363d;
 }
 
 /* ghost secondary — white, hairline border, quiet label */
@@ -228,30 +220,20 @@ a {
 /* confirmation + failure states on the copy button */
 .btn.is-ok {
   background: var(--green);
-  border-color: transparent;
-  color: #fff;
 }
 
 .btn.is-warn {
-  background: var(--amber-bg);
-  border-color: var(--amber-line);
-  color: var(--amber-text);
+  background: #fff7e6;
+  border-color: #f2dfb7;
+  color: #8a6116;
   font-size: 13px;
 }
 
 /* ---------- viewer ---------- */
 
-.viewer {
-  width: 100%;
-  max-width: 960px;
-  margin: 0 auto;
-}
-
 /* keep the player, its actions and the header on one screen where there's room */
-@media (min-width: 641px) {
-  .viewer {
-    max-width: min(960px, calc((100vh - 320px) * 16 / 9));
-  }
+.viewer {
+  max-width: min(960px, calc((100vh - 320px) * 16 / 9));
 }
 
 .viewer-head {
@@ -262,26 +244,12 @@ a {
   margin-bottom: 12px;
 }
 
-.viewer-head .eyebrow {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.012em;
-  color: var(--text);
-}
-
-/* the one spot a mono id genuinely helps: it is a machine string */
-.viewer-head .file-id {
+.file-id {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
-  font-family: var(--mono);
   font-size: 11.5px;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--dim);
-  background: var(--surface);
-  border: 1px solid var(--line);
+  line-height: 1.4;
   border-radius: 6px;
   padding: 3px 8px;
 }
@@ -291,48 +259,38 @@ a {
   color: var(--faint);
 }
 
-/* white card frame; the 16:9 well inside stays near-black — it's a screen */
+/* the 16:9 well inside the white frame stays near-black — it's a screen */
 .player {
   position: relative;
-  width: 100%;
   aspect-ratio: 16 / 9;
-  padding: 8px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  box-shadow: var(--shadow-card);
   overflow: hidden;
+}
+
+.player > * {
+  position: absolute;
+  inset: 8px;
+  border-radius: 7px;
 }
 
 .player iframe,
 .player video {
-  position: absolute;
-  inset: 8px;
   width: calc(100% - 16px);
   height: calc(100% - 16px);
   border: 0;
-  border-radius: 7px;
-  display: block;
-  z-index: 1;
 }
 
 .player video {
-  object-fit: contain;
-  background: #17181b;
+  background: var(--screen);
 }
 
 /* placeholder tone behind the Drive frame while it loads */
 .player-placeholder {
-  position: absolute;
-  inset: 8px;
-  z-index: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 9px;
-  background: #17181b;
-  border-radius: 7px;
-  color: #9ca0a8;
+  background: var(--screen);
+  color: var(--faint);
   font-size: 13px;
 }
 
@@ -344,16 +302,12 @@ a {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: #9ca0a8;
+  background: var(--faint);
   flex: none;
   animation: dot-blink 1.6s ease-in-out infinite;
 }
 
 @keyframes dot-blink {
-  0%,
-  100% {
-    opacity: 1;
-  }
   50% {
     opacity: 0.25;
   }
@@ -386,26 +340,17 @@ a {
 /* ---------- not found ---------- */
 
 .card {
-  width: 100%;
   max-width: 480px;
-  margin: 0 auto;
   padding: 28px 28px 26px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  box-shadow: var(--shadow-card);
 }
 
 .card .eyebrow {
-  color: var(--dim);
   margin-bottom: 8px;
 }
 
 .card h1 {
   margin: 0 0 10px;
-  font-size: 21px;
-  font-weight: 600;
-  line-height: 1.25;
+  font: 600 21px/1.25 var(--font);
   letter-spacing: -0.015em;
 }
 
@@ -419,25 +364,18 @@ a {
   margin-top: 18px;
 }
 
-.card .card-shape {
-  font-family: var(--mono);
+.card-shape {
   font-size: 12.5px;
-  color: var(--dim);
-  background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: var(--r-btn);
   padding: 9px 12px;
   margin: 14px 0 18px;
   overflow-x: auto;
-  white-space: nowrap;
 }
 
 /* ---------- landing ---------- */
 
 .landing {
-  width: 100%;
   max-width: 1040px;
-  margin: 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
   align-items: center;
@@ -449,12 +387,10 @@ a {
   color: var(--faint);
 }
 
+/* the only use of the display face, and only index.html loads the webfont */
 .hero h1 {
   margin: 0 0 18px;
-  font-family: var(--display);
-  font-size: clamp(38px, 5.4vw, 58px);
-  font-weight: 700;
-  line-height: 1.04;
+  font: 700 clamp(38px, 5.4vw, 58px)/1.04 "Bricolage Grotesque", var(--font);
   letter-spacing: -0.03em;
   font-variation-settings: "wdth" 92, "opsz" 40;
 }
@@ -481,23 +417,14 @@ a {
 }
 
 .install-note code {
-  font-family: var(--mono);
   font-size: 12px;
-  color: var(--dim);
-  background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: 5px;
   padding: 1px 5px;
-  white-space: nowrap;
 }
 
 /* how a recording travels: source → drive → link */
 
 .path {
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--r-card);
-  box-shadow: var(--shadow-card);
   padding: 22px 24px 8px;
 }
 
@@ -510,14 +437,7 @@ a {
   margin-bottom: 4px;
 }
 
-.path-head .eyebrow {
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: -0.012em;
-  color: var(--text);
-}
-
-.path-head .eyebrow small {
+.path-head small {
   display: block;
   font-size: 12.5px;
   font-weight: 400;
@@ -542,7 +462,12 @@ a {
   border: 1px solid var(--line-strong);
 }
 
-.path-stop::after {
+.path-stop:last-child::before {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.path-stop:not(:last-child)::after {
   content: "";
   position: absolute;
   left: 6px;
@@ -550,15 +475,6 @@ a {
   bottom: -9px;
   width: 1px;
   background: var(--line);
-}
-
-.path-stop:last-child::after {
-  display: none;
-}
-
-.path-stop:last-child::before {
-  background: var(--primary);
-  border-color: var(--primary);
 }
 
 .path-stop .eyebrow {
@@ -595,10 +511,6 @@ a {
 }
 
 @media (max-width: 640px) {
-  body {
-    font-size: 15.5px;
-  }
-
   .topbar {
     padding: 14px 18px;
   }
@@ -623,9 +535,11 @@ a {
     flex: 1 1 auto;
   }
 
+  .viewer {
+    max-width: none;
+  }
+
   .viewer-head {
-    flex-direction: row;
-    align-items: center;
     gap: 10px;
   }
 
@@ -651,11 +565,8 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
+  * {
+    animation: none !important;
+    transition: none !important;
   }
 }
