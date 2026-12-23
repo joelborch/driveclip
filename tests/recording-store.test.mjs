@@ -1,53 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  createRecordingWriter,
-  readPendingRecording,
-  deletePendingRecording
-} from '../extension/lib/recording-store.js';
-
-function fakeOpfs() {
-  const files = new Map();
-  const dir = {
-    async getFileHandle(name, { create = false } = {}) {
-      if (!files.has(name)) {
-        if (!create) {
-          const err = new Error('NotFound');
-          err.name = 'NotFoundError';
-          throw err;
-        }
-        files.set(name, []);
-      }
-      return {
-        async createWritable() {
-          const chunks = [];
-          return {
-            async write(chunk) { chunks.push(chunk); },
-            async close() { files.set(name, chunks); },
-            async abort() { files.delete(name); }
-          };
-        },
-        async getFile() {
-          if (!files.has(name)) {
-            const err = new Error('NotFound');
-            err.name = 'NotFoundError';
-            throw err;
-          }
-          return new Blob(files.get(name), { type: 'video/webm' });
-        }
-      };
-    },
-    async removeEntry(name) {
-      if (!files.has(name)) {
-        const err = new Error('NotFound');
-        err.name = 'NotFoundError';
-        throw err;
-      }
-      files.delete(name);
-    }
-  };
-  return { getDirectory: async () => dir, files };
-}
+import { createRecordingWriter, readPendingRecording, deletePendingRecording } from '../extension/lib/recording-store.js';
+import { fakeOpfs } from './helpers.mjs';
 
 test('recording-store streams chunks to OPFS, keeps file for retry/local save, and deletes only on discard/success', async () => {
   const opfs = fakeOpfs();

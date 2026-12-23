@@ -12,21 +12,11 @@ const EXT = path.join(ROOT, 'extension');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
-function listJsFiles(dir, prefix = '') {
-  const out = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) out.push(...listJsFiles(full, rel));
-    else if (entry.name.endsWith('.js')) out.push(rel);
-  }
-  return out;
-}
+const JS_FILES = readdirSync(EXT, { recursive: true }).filter((rel) => rel.endsWith('.js'));
 
 test('architecture: zero circular dependencies across extension ES modules', () => {
-  const files = listJsFiles(EXT);
   const graph = new Map();
-  for (const rel of files) {
+  for (const rel of JS_FILES) {
     const src = stripComments(read(`extension/${rel}`));
     const deps = [];
     for (const [, spec] of src.matchAll(/\bimport\s+(?:[\s\S]*?\s+from\s+)?['"](\.[^'"]+)['"]/g)) {
@@ -51,7 +41,7 @@ test('architecture: zero circular dependencies across extension ES modules', () 
     stack.pop();
     state.set(node, 2);
   }
-  for (const f of files) if (!state.get(f)) dfs(f);
+  for (const f of JS_FILES) if (!state.get(f)) dfs(f);
 });
 
 test('architecture: pure modules never reference chrome.*', () => {
@@ -62,7 +52,7 @@ test('architecture: pure modules never reference chrome.*', () => {
 
 test('architecture: media APIs are restricted to offscreen.js and permissions/mic.js', () => {
   const allowed = new Set(['offscreen/offscreen.js', 'permissions/mic.js']);
-  for (const rel of listJsFiles(EXT)) {
+  for (const rel of JS_FILES) {
     if (allowed.has(rel)) continue;
     const code = stripComments(read(`extension/${rel}`));
     assert.doesNotMatch(code, /\b(getUserMedia|MediaRecorder|AudioContext)\b/,
@@ -84,15 +74,12 @@ test('architecture: every MSG constant has a handler in background or offscreen'
 });
 
 test('architecture: every popup.js and mic.js DOM ID exists in its HTML file', () => {
-  const popupHtml = read('extension/popup/popup.html');
-  const popupJs = stripComments(read('extension/popup/popup.js'));
-  for (const [, id] of popupJs.matchAll(/\$\(['"]([^'"]+)['"]\)/g)) {
-    assert.ok(popupHtml.includes(`id="${id}"`), `popup.html missing #${id}`);
-  }
-  const micHtml = read('extension/permissions/mic.html');
-  const micJs = stripComments(read('extension/permissions/mic.js'));
-  for (const [, id] of micJs.matchAll(/\$\(['"]([^'"]+)['"]\)/g)) {
-    assert.ok(micHtml.includes(`id="${id}"`), `mic.html missing #${id}`);
+  for (const page of ['popup/popup', 'permissions/mic']) {
+    const html = read(`extension/${page}.html`);
+    const js = stripComments(read(`extension/${page}.js`));
+    for (const [, id] of js.matchAll(/\$\(['"]([^'"]+)['"]\)/g)) {
+      assert.ok(html.includes(`id="${id}"`), `${page}.html missing #${id}`);
+    }
   }
 });
 

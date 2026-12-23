@@ -1,7 +1,7 @@
 import { MSG, STATUS, STORAGE_LOCAL, TARGET, normalizeSettings } from '../lib/protocol.js';
 import { readPendingRecording } from '../lib/recording-store.js';
 
-const VIEWS = [STATUS.IDLE, STATUS.RECORDING, STATUS.UPLOADING, STATUS.DONE, STATUS.ERROR];
+const VIEWS = ['onboarding', 'ready', 'recording', 'uploading', 'done', 'error'];
 const pad = (n) => String(n).padStart(2, '0');
 const fmtMb = (bytes) => ((bytes || 0) / (1024 * 1024)).toFixed(1);
 
@@ -24,175 +24,131 @@ export function mountPopup({
   readPending = readPendingRecording
 } = {}) {
   const $ = (id) => doc.getElementById(id);
-  const viewNames = ['onboarding', 'ready', 'recording', 'uploading', 'done', 'error'];
   const modeButtons = [...doc.querySelectorAll('.seg')];
+  const timers = {};
 
   let settings = normalizeSettings(null);
   let state = null;
-  let micPermission = 'unknown';
-  let micStatus = null;
-  let starting = false;
+  let micStatus = null; // Live PermissionStatus: its state tracks later grants.
   let startingSince = 0;
   let stopping = false;
   let signingIn = false;
-  let copyTimer = null;
-  let pollTimer = null;
-  let tickTimer = null;
   let destroyed = false;
-  const pendingTimeouts = new Set();
-  const onMicChange = () => {
-    if (destroyed || !micStatus) return;
-    micPermission = micStatus.state;
-    render();
-  };
-
-  function scheduleTimeout(fn, ms) {
-    if (destroyed) return null;
-    const id = setTimeout(() => { pendingTimeouts.delete(id); if (!destroyed) fn(); }, ms);
-    pendingTimeouts.add(id);
-    return id;
-  }
 
   function destroy() {
     destroyed = true;
-    clearInterval(pollTimer);
-    clearInterval(tickTimer);
-    clearTimeout(copyTimer);
-    for (const id of pendingTimeouts) clearTimeout(id);
-    pendingTimeouts.clear();
-    win?.removeEventListener?.('unload', destroy);
-    micStatus?.removeEventListener?.('change', onMicChange);
+    Object.values(timers).forEach(clearTimeout);
+    micStatus?.removeEventListener('change', render);
   }
 
   async function send(type, payload = {}) {
     const res = await api.runtime.sendMessage({ type, target: TARGET.BACKGROUND, payload });
     if (res === undefined) throw new Error('No response from DriveClip background.');
+    if (res.ok === false) throw new Error(res.error);
     return res;
   }
 
-  const showView = (name) => viewNames.forEach((v) => { $(`view-${v}`).hidden = v !== name; });
-  const showError = (id, msg) => { $(id).textContent = msg || ''; $(id).hidden = !msg; };
-
-  function renderSettings() {
-    modeButtons.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === settings.mode)));
-    $('mic-toggle').checked = settings.mic;
-  }
-
-  function renderMicNotice(view) {
-    const show = settings.mic && micPermission !== 'granted' && micPermission !== 'unknown';
-    $('mic-notice-onboarding').hidden = !(show && view === 'onboarding');
-    $('mic-notice-ready').hidden = !(show && view === 'ready');
-  }
+  const showError = (id, msg) => { $(id).textContent = msg; $(id).hidden = !msg; };
 
   function updateTimer() {
     if (state?.status === STATUS.RECORDING) $('timer').textContent = fmtTime(Date.now() - (state.startedAt || Date.now()));
   }
 
+  /** Fills in every view from state, then reveals the current one. */
   function render() {
     if (!state) return;
-    if (starting && Date.now() - startingSince > 20000) { starting = false; showError('ready-error', 'Recording did not start. Try again.'); }
-    if (state.status !== STATUS.IDLE) starting = false;
+    if (startingSince && Date.now() - startingSince > 20000) {
+      startingSince = 0;
+      showError('ready-error', 'Recording did not start. Try again.');
+    }
+    if (state.status !== STATUS.IDLE) startingSince = 0;
     if (state.status !== STATUS.RECORDING) stopping = false;
 
-    if (!state.onboarded && !state.hasPendingRecording) {
-      showView('onboarding');
-      renderMicNotice('onboarding');
-      $('btn-signin').disabled = signingIn;
-      $('signin-status').hidden = !signingIn;
-      if (signingIn) $('signin-status').textContent = 'Waiting for Google…';
-      if (state.error) showError('signin-error', state.error);
-      return;
-    }
-    const effective = state.status === STATUS.RECORDING && stopping ? STATUS.UPLOADING : state.status;
-    if (effective === STATUS.RECORDING) {
-      showView('recording');
-      $('btn-stop').disabled = false;
-      updateTimer();
-    } else if (effective === STATUS.UPLOADING) {
-      showView('uploading');
-      $('uploaded-bytes').textContent = formatUploadProgress(state);
-    } else if (effective === STATUS.DONE) {
-      showView('done');
-      $('share-link').value = state.shareLink || '';
-      $('drive-link').href = state.driveLink || '#';
-      $('drive-link').hidden = !state.driveLink;
-    } else if (effective === STATUS.ERROR) {
-      showView('error');
-      $('error-message').textContent = state.error || 'Something went wrong.';
-      const hasPending = Boolean(state.hasPendingRecording);
-      $('pending-note').hidden = !hasPending;
-      $('pending-actions').hidden = !hasPending;
-      $('btn-retry').textContent = hasPending ? 'Try again' : 'Back';
-    } else {
-      showView('ready');
-      renderSettings();
-      renderMicNotice('ready');
-      $('btn-record').disabled = starting;
-      $('record-label').textContent = starting ? 'Starting…' : 'Start recording';
-    }
-  }
+    const hasPending = Boolean(state.hasPendingRecording);
+    let view = stopping ? STATUS.UPLOADING : state.status;
+    if (view === STATUS.IDLE) view = 'ready';
+    if (!state.onboarded && !hasPending) view = 'onboarding';
+    for (const name of VIEWS) $(`view-${name}`).hidden = name !== view;
 
-  async function refreshMic() {
-    try {
-      const status = await nav?.permissions?.query?.({ name: 'microphone' });
-      if (!status) return;
-      micPermission = status.state;
-      if (status !== micStatus) {
-        micStatus?.removeEventListener?.('change', onMicChange);
-        micStatus = status;
-        if (!destroyed) status.addEventListener('change', onMicChange);
-      }
-    } catch { micPermission = 'unknown'; }
+    $('btn-signin').disabled = signingIn;
+    $('signin-status').hidden = !signingIn;
+    if (view === 'onboarding' && state.error) showError('signin-error', state.error);
+
+    const micBlocked = settings.mic && micStatus && micStatus.state !== 'granted';
+    $('mic-notice-onboarding').hidden = !micBlocked;
+    $('mic-notice-ready').hidden = !micBlocked;
+    $('mic-toggle').checked = settings.mic;
+    modeButtons.forEach((b) => b.setAttribute('aria-checked', String(b.dataset.mode === settings.mode)));
+    $('btn-record').disabled = startingSince > 0;
+    $('record-label').textContent = startingSince ? 'Starting…' : 'Start recording';
+
+    updateTimer();
+    $('uploaded-bytes').textContent = formatUploadProgress(state);
+
+    $('share-link').value = state.shareLink || '';
+    $('drive-link').href = state.driveLink || '#';
+    $('drive-link').hidden = !state.driveLink;
+
+    $('error-message').textContent = state.error || 'Something went wrong.';
+    $('pending-note').hidden = !hasPending;
+    $('pending-actions').hidden = !hasPending;
+    $('btn-retry').textContent = hasPending ? 'Try again' : 'Back';
   }
 
   async function refresh() {
     try {
-      const next = await send(MSG.GET_STATE);
-      if (next?.status && VIEWS.includes(next.status)) { state = next; render(); }
+      state = await send(MSG.GET_STATE);
     } catch (err) {
       state ||= { status: STATUS.ERROR, error: err.message, onboarded: true };
-      render();
     }
+    render();
   }
 
-  $('btn-signin').addEventListener('click', async () => {
-    signingIn = true; showError('signin-error', ''); render();
-    try {
-      const res = await send(MSG.SIGN_IN);
-      if (!res.ok) showError('signin-error', res.error || 'Could not connect to Google Drive.');
-    } catch (err) { showError('signin-error', err.message); }
-    finally { signingIn = false; await refresh(); }
-  });
-
-  modeButtons.forEach((b) => b.addEventListener('click', async () => {
-    settings.mode = b.dataset.mode === 'desktop' ? 'desktop' : 'tab';
-    renderSettings();
-    await api.storage.local.set({ [STORAGE_LOCAL.SETTINGS]: settings });
-  }));
-
-  $('mic-toggle').addEventListener('change', async () => {
-    settings.mic = $('mic-toggle').checked;
-    await api.storage.local.set({ [STORAGE_LOCAL.SETTINGS]: settings });
-    await refreshMic();
+  function updateSettings(patch) {
+    Object.assign(settings, patch);
     render();
+    return api.storage.local.set({ [STORAGE_LOCAL.SETTINGS]: settings });
+  }
+
+  /** Disables a button while its action runs, reporting failures in the error view. */
+  const onClick = (button, action, afterwards = refresh) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    await action().catch((err) => { $('error-message').textContent = err.message; });
+    button.disabled = false;
+    await afterwards();
   });
+
+  $('btn-signin').addEventListener('click', async () => {
+    signingIn = true;
+    showError('signin-error', '');
+    render();
+    await send(MSG.SIGN_IN).catch((err) => showError('signin-error', err.message));
+    signingIn = false;
+    await refresh();
+  });
+
+  modeButtons.forEach((b) => b.addEventListener('click', () => updateSettings({ mode: b.dataset.mode })));
+  $('mic-toggle').addEventListener('change', () => updateSettings({ mic: $('mic-toggle').checked }));
 
   doc.querySelectorAll('[data-mic-enable]').forEach((b) => b.addEventListener('click', async () => {
     await api.tabs.create({ url: api.runtime.getURL('permissions/mic.html') }).catch(() => {});
-    win?.close?.();
+    win.close();
   }));
 
   $('btn-record').addEventListener('click', async () => {
-    starting = true; startingSince = Date.now(); showError('ready-error', ''); render();
-    try {
-      const res = await send(MSG.START_RECORDING, { mode: settings.mode, mic: settings.mic, devicePixelRatio: win?.devicePixelRatio || 1 });
-      if (!res.ok) { starting = false; showError('ready-error', res.error || 'Could not start recording.'); }
-    } catch (err) { starting = false; showError('ready-error', err.message); }
+    startingSince = Date.now();
+    showError('ready-error', '');
+    render();
+    await send(MSG.START_RECORDING, { ...settings, devicePixelRatio: win.devicePixelRatio || 1 }).catch((err) => {
+      startingSince = 0;
+      showError('ready-error', err.message);
+    });
     await refresh();
   });
 
   $('btn-stop').addEventListener('click', async () => {
-    stopping = true; $('btn-stop').disabled = true; render();
+    stopping = true;
+    render();
     await send(MSG.STOP_RECORDING).catch(() => {});
     await refresh();
   });
@@ -203,79 +159,34 @@ export function mountPopup({
     try { await nav.clipboard.writeText(link); }
     catch { $('share-link').select(); return; }
     $('btn-copy').textContent = 'Copied';
-    clearTimeout(copyTimer);
-    copyTimer = setTimeout(() => { $('btn-copy').textContent = 'Copy link'; }, 1500);
+    clearTimeout(timers.copy);
+    timers.copy = setTimeout(() => { $('btn-copy').textContent = 'Copy link'; }, 1500);
   });
 
   $('share-link').addEventListener('focus', () => $('share-link').select());
 
-  $('btn-new').addEventListener('click', async () => {
-    $('btn-new').disabled = true;
-    await send(MSG.RESET).catch(() => {});
-    $('btn-new').disabled = false;
-    await refresh();
-  });
-
-  $('btn-retry').addEventListener('click', async () => {
-    $('btn-retry').disabled = true;
-    try {
-      if (state?.hasPendingRecording) {
-        const res = await send(MSG.RETRY_UPLOAD);
-        if (!res?.ok) $('error-message').textContent = res?.error || 'Could not restart upload.';
-      } else {
-        await send(MSG.RESET);
-      }
-    } catch (err) {
-      $('error-message').textContent = err.message;
-    } finally {
-      $('btn-retry').disabled = false;
-      await refresh();
-    }
-  });
-
-  $('btn-save-local').addEventListener('click', async () => {
-    $('btn-save-local').disabled = true;
-    try {
-      const file = await readPending();
-      if (!file) throw new Error('Saved recording was not found on disk.');
-      const url = URL.createObjectURL(file);
-      const a = doc.createElement('a');
-      a.href = url;
-      a.download = state?.pendingFileName || 'DriveClip recording.webm';
-      doc.body.appendChild(a);
-      a.click();
-      a.remove();
-      scheduleTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (err) {
-      $('error-message').textContent = err.message;
-    } finally {
-      $('btn-save-local').disabled = false;
-    }
-  });
-
-  $('btn-discard').addEventListener('click', async () => {
-    $('btn-discard').disabled = true;
-    await send(MSG.DISCARD_RECORDING).catch(() => {});
-    $('btn-discard').disabled = false;
-    await refresh();
-  });
+  onClick($('btn-new'), () => send(MSG.RESET));
+  onClick($('btn-retry'), () => send(state.hasPendingRecording ? MSG.RETRY_UPLOAD : MSG.RESET));
+  onClick($('btn-discard'), () => send(MSG.DISCARD_RECORDING));
+  onClick($('btn-save-local'), async () => {
+    const file = await readPending();
+    if (!file) throw new Error('Saved recording was not found on disk.');
+    const url = URL.createObjectURL(file);
+    Object.assign(doc.createElement('a'), { href: url, download: state.pendingFileName }).click();
+    timers.revoke = setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  }, () => {});
 
   const ready = (async () => {
-    const saved = (await api.storage.local.get(STORAGE_LOCAL.SETTINGS))[STORAGE_LOCAL.SETTINGS];
-    if (destroyed) return;
-    settings = normalizeSettings(saved);
-    renderSettings();
-    await refreshMic();
+    settings = normalizeSettings((await api.storage.local.get(STORAGE_LOCAL.SETTINGS))[STORAGE_LOCAL.SETTINGS]);
+    micStatus = await nav.permissions?.query({ name: 'microphone' }).catch(() => null);
+    micStatus?.addEventListener('change', render);
     await refresh();
     if (destroyed) return;
-    pollTimer = setInterval(refresh, 1000);
-    tickTimer = setInterval(updateTimer, 250);
-    win?.addEventListener?.('unload', destroy);
+    timers.poll = setInterval(refresh, 1000);
+    timers.tick = setInterval(updateTimer, 250);
   })();
 
   return { ready, refresh, render, destroy };
 }
 
-if (typeof document !== 'undefined' && document.getElementById('view-onboarding')) {
-  mountPopup();
-}
+if (globalThis.document) mountPopup();

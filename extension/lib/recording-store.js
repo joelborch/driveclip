@@ -6,12 +6,9 @@ import { PENDING_FILE_NAME } from './config.js';
 
 const defaultGetDirectory = () => navigator.storage.getDirectory();
 
-export async function createRecordingWriter({
-  getDirectory = defaultGetDirectory,
-  fileName = PENDING_FILE_NAME
-} = {}) {
+export async function createRecordingWriter({ getDirectory = defaultGetDirectory } = {}) {
   const dir = await getDirectory();
-  const handle = await dir.getFileHandle(fileName, { create: true });
+  const handle = await dir.getFileHandle(PENDING_FILE_NAME, { create: true });
   const writable = await handle.createWritable();
   let chain = Promise.resolve();
   let totalBytes = 0;
@@ -19,7 +16,7 @@ export async function createRecordingWriter({
 
   return {
     append(chunk) {
-      if (closed || !chunk || chunk.size === 0) return chain;
+      if (closed || !chunk?.size) return chain;
       totalBytes += chunk.size;
       const run = chain.then(() => writable.write(chunk));
       chain = run.catch(() => {});
@@ -35,38 +32,29 @@ export async function createRecordingWriter({
     async abort() {
       if (closed) return;
       closed = true;
-      await chain.catch(() => {});
-      await writable.abort?.().catch(() => writable.close?.().catch(() => {}));
-      await deletePendingRecording({ getDirectory, fileName });
-    },
-    get totalBytes() {
-      return totalBytes;
+      await chain;
+      await writable.abort().catch(() => {});
+      await deletePendingRecording({ getDirectory });
     }
   };
 }
 
-export async function readPendingRecording({
-  getDirectory = defaultGetDirectory,
-  fileName = PENDING_FILE_NAME
-} = {}) {
+export async function readPendingRecording({ getDirectory = defaultGetDirectory } = {}) {
   try {
     const dir = await getDirectory();
-    const handle = await dir.getFileHandle(fileName);
+    const handle = await dir.getFileHandle(PENDING_FILE_NAME);
     const file = await handle.getFile();
-    return file && file.size > 0 ? file : null;
+    return file.size > 0 ? file : null;
   } catch (err) {
     if (err?.name === 'NotFoundError') return null;
     throw err;
   }
 }
 
-export async function deletePendingRecording({
-  getDirectory = defaultGetDirectory,
-  fileName = PENDING_FILE_NAME
-} = {}) {
+export async function deletePendingRecording({ getDirectory = defaultGetDirectory } = {}) {
   try {
     const dir = await getDirectory();
-    await dir.removeEntry(fileName);
+    await dir.removeEntry(PENDING_FILE_NAME);
   } catch (err) {
     if (err?.name !== 'NotFoundError') throw err;
   }

@@ -49,42 +49,33 @@ export const MSG = Object.freeze({
   OFFSCREEN_DISCARD_RECORDING: 'offscreen-discard-recording'
 });
 
-export const DEFAULT_PENDING_ERROR = 'Previous upload did not finish. Try again or save locally.';
-export const DEFAULT_PENDING_NAME = 'DriveClip recording.webm';
-
-export function freshState(overrides = {}) {
-  return {
-    status: STATUS.IDLE,
-    startedAt: null,
-    uploadedBytes: 0,
-    totalBytes: 0,
-    fileId: null,
-    shareLink: null,
-    driveLink: null,
-    error: null,
-    onboarded: false,
-    hasPendingRecording: false,
-    pendingFileName: null,
-    ...overrides
-  };
-}
+export const freshState = (overrides = {}) => ({
+  status: STATUS.IDLE,
+  startedAt: null,
+  uploadedBytes: 0,
+  totalBytes: 0,
+  fileId: null,
+  shareLink: null,
+  driveLink: null,
+  error: null,
+  onboarded: false,
+  hasPendingRecording: false,
+  pendingFileName: null,
+  ...overrides
+});
 
 /** Projects a disk-backed pendingRecording into canonical ERROR state for the popup. */
-export function pendingErrorState(pending, { error = null, onboarded = false } = {}) {
-  return freshState({
-    status: STATUS.ERROR,
-    error: error || DEFAULT_PENDING_ERROR,
-    onboarded: Boolean(onboarded),
-    hasPendingRecording: true,
-    pendingFileName: pending?.fileName || DEFAULT_PENDING_NAME,
-    totalBytes: pending?.totalBytes || 0,
-    uploadedBytes: pending?.uploadedBytes || 0
-  });
-}
+export const pendingErrorState = (pending, { error = null, onboarded = false } = {}) => freshState({
+  status: STATUS.ERROR,
+  error: error || 'Previous upload did not finish. Try again or save locally.',
+  onboarded,
+  hasPendingRecording: true,
+  pendingFileName: pending.fileName || 'DriveClip recording.webm',
+  totalBytes: pending.totalBytes || 0,
+  uploadedBytes: pending.uploadedBytes || 0
+});
 
-export function normalizeSettings(saved) {
-  return {
-    mode: saved?.mode === 'desktop' ? 'desktop' : 'tab',
-    mic: typeof saved?.mic === 'boolean' ? saved.mic : true
-  };
-}
+export const normalizeSettings = (saved) => ({
+  mode: saved?.mode === 'desktop' ? 'desktop' : 'tab',
+  mic: typeof saved?.mic === 'boolean' ? saved.mic : true
+});

@@ -26,7 +26,7 @@ main { padding: 16px; }
 .btn-ghost { color: var(--dim); border: 1px solid var(--line); background: #fff; }
 .btn-sm { height: 30px; padding: 0 11px; font-size: 12.5px; }
 .btn-stop { background: var(--red); color: #fff; }
-.btn-stop:hover { background: var(--red-deep); }
+.btn-stop:hover, .record:hover { background: var(--red-deep); }
 .btn:disabled, .record:disabled { opacity: 0.55; cursor: default; }
 .text-link { font-size: 12.5px; font-weight: 500; color: var(--dim); text-decoration: none; }
 .text-link:hover { color: var(--text); text-decoration: underline; }
@@ -46,7 +46,6 @@ main { padding: 16px; }
 
 .record-zone { display: flex; flex-direction: column; align-items: center; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
 .record { width: 56px; height: 56px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 4px #fff, 0 0 0 5px var(--line); }
-.record:hover { background: var(--red-deep); }
 
 .rec-live { display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 500; color: var(--dim); }
 .rec-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); animation: pulse 1.6s ease-in-out infinite; }
@@ -55,8 +54,7 @@ main { padding: 16px; }
 
 .spinner { width: 22px; height: 22px; margin: 8px auto 0; border-radius: 50%; border: 2.5px solid var(--line); border-top-color: var(--dim); animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.status-title, .done-head { font-size: 13.5px; font-weight: 600; text-align: center; }
-.done-head { text-align: left; }
+.status-title, .done-head { font-size: 13.5px; font-weight: 600; }
 .link-row { display: flex; gap: 8px; }
 #share-link { flex: 1; min-width: 0; height: 30px; padding: 0 10px; font-size: 12px; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
 .done-foot { display: flex; align-items: center; justify-content: space-between; }
